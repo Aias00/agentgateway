@@ -437,6 +437,7 @@ impl ProxyError {
 			ProxyError::UpstreamCallFailed(_) => true,
 			ProxyError::UpstreamCallTimeout => true,
 			ProxyError::DnsResolution { .. } => true,
+			ProxyError::NoHealthyEndpoints => true,
 			ProxyError::MCP(mcp::Error::SendError(_, _, retryable)) => *retryable,
 			_ => false,
 		}
@@ -1066,6 +1067,19 @@ pub fn resolve_simple_backend_with_binds(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn endpoint_discovery_failures_are_retryable_but_configuration_errors_are_not() {
+		assert!(ProxyError::NoHealthyEndpoints.is_retryable());
+		for error in [
+			ProxyError::InvalidBackendType,
+			ProxyError::BackendDoesNotExist,
+			ProxyError::NoValidBackends,
+			ProxyError::ServiceNotFound,
+		] {
+			assert!(!error.is_retryable());
+		}
+	}
 
 	#[test]
 	fn credential_removal_failure_is_not_an_authentication_challenge() {

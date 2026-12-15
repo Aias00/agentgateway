@@ -2760,6 +2760,83 @@ async fn setup_body_driven_inference_routing_mock(
 mod standalone_inference_routing {
 	use super::*;
 
+	#[rstest::rstest]
+	#[case::retry_enabled(true, true)]
+	#[case::no_retry_policy(false, true)]
+	#[case::retry_exhausted(true, false)]
+	#[tokio::test]
+	async fn validated_inference_routing_retries_unknown_endpoint(
+		#[case] retry: bool,
+		#[case] valid_second_pick: bool,
+	) {
+		use crate::store::LocalWorkload;
+		use crate::types::discovery::Workload;
+
+		let backend = named_backend("backend").await;
+		let selected = *backend.address();
+		let request_headers_seen = Arc::new(AtomicUsize::new(0));
+		let ext_proc = ExtProcMock::new({
+			let request_headers_seen = request_headers_seen.clone();
+			move || {
+				let target = if request_headers_seen.load(Ordering::SeqCst) == 0 || !valid_second_pick {
+					SocketAddr::new("127.0.0.2".parse().unwrap(), selected.port())
+				} else {
+					selected
+				};
+				StandaloneInferenceRouter::new(Some(target.to_string()), request_headers_seen.clone())
+			}
+		})
+		.spawn()
+		.await;
+		let mut t = setup_proxy_test("{}").unwrap().with_bind(simple_bind());
+		configure_standalone_service(&t);
+		t.pi
+			.stores
+			.discovery
+			.sync_local(
+				vec![],
+				vec![LocalWorkload {
+					workload: Workload {
+						uid: "inference-backend".into(),
+						name: "inference-backend".into(),
+						namespace: "default".into(),
+						workload_ips: vec![selected.ip()],
+						..Default::default()
+					},
+					services: HashMap::from([(
+						STANDALONE_SERVICE_REF.to_string(),
+						HashMap::from([(STANDALONE_SERVICE_PORT, selected.port())]),
+					)]),
+				}],
+				Default::default(),
+			)
+			.unwrap();
+		let mut route = json!({
+			"name": "validated-epp-retry",
+			"backends": [{
+				"service": {"name": STANDALONE_SERVICE_REF, "port": STANDALONE_SERVICE_PORT},
+				"policies": {"inferenceRouting": {"endpointPicker": {"host": ext_proc.address.to_string()}}},
+			}],
+		});
+		if retry {
+			route["policies"] = json!({"retry": {"attempts": 1}});
+		}
+		t.attach_route(route).await;
+		let io = t.serve_http(BIND_KEY);
+		let res = send_request_body(io, Method::POST, "http://lo", b"request body").await;
+		let succeeded = retry && valid_second_pick;
+		assert_eq!(res.status(), if succeeded { 200 } else { 503 });
+		assert_eq!(
+			request_headers_seen.load(Ordering::SeqCst),
+			if retry { 2 } else { 1 }
+		);
+		let requests = backend.received_requests().await.unwrap();
+		assert_eq!(requests.len(), usize::from(succeeded));
+		if succeeded {
+			assert_eq!(requests[0].body, b"request body");
+		}
+	}
+
 	#[tokio::test]
 	async fn standalone_inference_routing_uses_epp_selected_destination_without_local_endpoints() {
 		let backend_a = named_backend("backend-a").await;
