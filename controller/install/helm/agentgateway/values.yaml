@@ -229,6 +229,10 @@ image:
 inferenceExtension:
   # -- Enable Inference Extension support in the agentgateway controller.
   enabled: false
+  # -- How to route to destinations selected by endpoint pickers for all InferencePools.
+  # "validated" requires a matching pool endpoint. "passthrough" trusts the selected
+  # IP or hostname and port, even outside the pool. Only use it if you trust every picker.
+  destinationMode: validated
 
 # -- Configure the experimental Gateway API XBackend resource.
 xBackend:

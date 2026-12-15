@@ -98,6 +98,7 @@ func TestGatewayCollection(t *testing.T) {
 func TestBackends(t *testing.T) {
 	testutils.RunForDirectory(t, "testdata/backends", func(t *testing.T, ctx plugins.PolicyCtx) (any, []any) {
 		ctx.Collections.Settings.EnableXBackend = true
+		ctx.Collections.Settings.InferenceDestinationMode = apisettings.InferenceDestinationPassthrough
 		dummyRoutes := setupDummyAncestorMapping(ctx)
 		ctx.Collections.HTTPRoutes = krt.JoinCollection([]krt.Collection[*gwv1.HTTPRoute]{
 			ctx.Collections.HTTPRoutes,

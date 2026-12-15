@@ -57,6 +57,7 @@ output:
     policy:
       backend:
         inferenceRouting:
+          destinationMode: PASSTHROUGH
           endpointPicker:
             port: 9002
             service:

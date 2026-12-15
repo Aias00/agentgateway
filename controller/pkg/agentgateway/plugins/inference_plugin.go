@@ -17,6 +17,7 @@ import (
 	inf "sigs.k8s.io/gateway-api-inference-extension/api/v1"
 
 	"github.com/agentgateway/agentgateway/api"
+	apisettings "github.com/agentgateway/agentgateway/controller/api/settings"
 	"github.com/agentgateway/agentgateway/controller/pkg/agentgateway/utils"
 	"github.com/agentgateway/agentgateway/controller/pkg/reports"
 	"github.com/agentgateway/agentgateway/controller/pkg/utils/kubeutils"
@@ -35,7 +36,7 @@ func NewInferencePlugin(agw *AgwCollections) AgwPlugin {
 			wellknown.InferencePoolGVK.GroupKind(): {
 				Build: func(input PolicyPluginInput) (krt.StatusCollection[controllers.Object, any], krt.Collection[AgwPolicy]) {
 					status, policyCol := krt.NewStatusManyCollection(agw.InferencePools, func(krtctx krt.HandlerContext, infPool *inf.InferencePool) (*inf.InferencePoolStatus, []AgwPolicy) {
-						return translatePoliciesForInferencePool(krtctx, agw.ControllerName, input.References, agw.Services, infPool)
+						return translatePoliciesForInferencePool(krtctx, agw, input.References, infPool)
 					}, agw.KrtOpts.ToOptions("policies/InferencePool")...)
 					return ConvertStatusCollection(status, agw.KrtOpts.ToOptions, "policies/InferencePool"), policyCol
 				},
@@ -69,17 +70,16 @@ func NewInferencePlugin(agw *AgwCollections) AgwPlugin {
 // translatePoliciesForInferencePool generates policies for a single inference pool.
 func translatePoliciesForInferencePool(
 	krtctx krt.HandlerContext,
-	controllerName string,
+	agw *AgwCollections,
 	references ReferenceIndex,
-	services krt.Collection[*corev1.Service],
 	pool *inf.InferencePool,
 ) (*inf.InferencePoolStatus, []AgwPolicy) {
 	var infPolicies []AgwPolicy
 
 	epr := pool.Spec.EndpointPickerRef
-	validationErr := validateInferencePoolEndpointPickerRef(krtctx, pool, services)
+	validationErr := validateInferencePoolEndpointPickerRef(krtctx, pool, agw.Services)
 	attachedGateways := inferencePoolAttachedGateways(krtctx, references, pool)
-	status := buildInferencePoolStatus(pool, controllerName, attachedGateways, validationErr)
+	status := buildInferencePoolStatus(pool, agw.ControllerName, attachedGateways, validationErr)
 
 	// 'service/{namespace}/{hostname}:{port}'
 	hostname := kubeutils.GetInferenceServiceHostname(pool.Name, pool.Namespace)
@@ -104,6 +104,10 @@ func translatePoliciesForInferencePool(
 	if epr != nil && epr.FailureMode == inf.EndpointPickerFailOpen {
 		failureMode = api.BackendPolicySpec_InferenceRouting_FAIL_OPEN
 	}
+	destinationMode := api.BackendPolicySpec_InferenceRouting_VALIDATED
+	if agw.Settings.InferenceDestinationMode == apisettings.InferenceDestinationPassthrough {
+		destinationMode = api.BackendPolicySpec_InferenceRouting_PASSTHROUGH
+	}
 
 	// Create the inference routing policy
 	inferencePolicy := &api.Policy{
@@ -115,8 +119,9 @@ func translatePoliciesForInferencePool(
 			Backend: &api.BackendPolicySpec{
 				Kind: &api.BackendPolicySpec_InferenceRouting_{
 					InferenceRouting: &api.BackendPolicySpec_InferenceRouting{
-						EndpointPicker: endpointPicker,
-						FailureMode:    failureMode,
+						EndpointPicker:  endpointPicker,
+						FailureMode:     failureMode,
+						DestinationMode: destinationMode,
 					},
 				},
 			},

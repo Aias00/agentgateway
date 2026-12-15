@@ -2637,6 +2637,14 @@ fn backend_policy_from_proto(
 	Ok(match &spec.kind {
 		Some(bps::Kind::A2a(_)) => BackendTrafficPolicy::A2a(A2aPolicy {}),
 		Some(bps::Kind::InferenceRouting(ir)) => {
+			use bps::inference_routing::DestinationMode;
+
+			let destination_mode = match DestinationMode::try_from(ir.destination_mode)? {
+				DestinationMode::Validated => http::ext_proc::InferenceRoutingDestinationMode::Validated,
+				DestinationMode::Passthrough => {
+					http::ext_proc::InferenceRoutingDestinationMode::Passthrough
+				},
+			};
 			let failure_mode = match bps::inference_routing::FailureMode::try_from(ir.failure_mode)? {
 				bps::inference_routing::FailureMode::Unknown
 				| bps::inference_routing::FailureMode::FailClosed => http::ext_proc::FailureMode::FailClosed,
@@ -2644,7 +2652,7 @@ fn backend_policy_from_proto(
 			};
 			BackendTrafficPolicy::InferenceRouting(http::ext_proc::InferenceRouting {
 				target: Arc::new(resolve_simple_reference(ir.endpoint_picker.as_ref())),
-				destination_mode: http::ext_proc::InferenceRoutingDestinationMode::Validated,
+				destination_mode,
 				failure_mode,
 			})
 		},
@@ -7586,6 +7594,35 @@ MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgltxBTVDLg7C6vE1T
 			"Strict mtls_mode should not warn for SPIFFE, got {:?}",
 			strict_diags.warnings
 		);
+	}
+
+	#[test]
+	fn inference_routing_destination_mode_from_proto() {
+		use crate::http::ext_proc::InferenceRoutingDestinationMode;
+		use crate::types::proto::agent::backend_policy_spec as bps;
+
+		let policy = |destination_mode| {
+			let spec = proto::agent::BackendPolicySpec {
+				kind: Some(bps::Kind::InferenceRouting(bps::InferenceRouting {
+					destination_mode,
+					..Default::default()
+				})),
+			};
+			backend_policy_from_proto(&spec, &mut Diagnostics::default())
+		};
+		for (mode, expected) in [
+			(0, InferenceRoutingDestinationMode::Validated),
+			(
+				bps::inference_routing::DestinationMode::Passthrough as i32,
+				InferenceRoutingDestinationMode::Passthrough,
+			),
+		] {
+			let BackendTrafficPolicy::InferenceRouting(routing) = policy(mode).unwrap() else {
+				panic!("expected inference routing policy");
+			};
+			assert_eq!(routing.destination_mode, expected);
+		}
+		assert!(policy(99).is_err());
 	}
 
 	#[test]

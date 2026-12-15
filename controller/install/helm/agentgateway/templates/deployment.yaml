@@ -184,8 +184,14 @@ spec:
             {{- end }}
             {{- end }}
             {{- if .Values.inferenceExtension.enabled }}
+            {{- $destinationMode := .Values.inferenceExtension.destinationMode | default "validated" }}
+            {{- if not (has $destinationMode (list "validated" "passthrough")) }}
+            {{- fail "inferenceExtension.destinationMode must be validated or passthrough" }}
+            {{- end }}
             - name: AGW_ENABLE_INFER_EXT
               value: "true"
+            - name: AGW_INFERENCE_DESTINATION_MODE
+              value: {{ $destinationMode | quote }}
             {{- end }}
             {{- if .Values.xBackend.enabled }}
             - name: AGW_ENABLE_X_BACKEND

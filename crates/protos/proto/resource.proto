@@ -1774,8 +1774,13 @@ message BackendPolicySpec {
       FAIL_CLOSED = 1;
       FAIL_OPEN = 2;
     }
+    enum DestinationMode {
+      VALIDATED = 0;
+      PASSTHROUGH = 1;
+    }
     BackendReference endpoint_picker = 1;
     FailureMode failure_mode = 2;
+    DestinationMode destination_mode = 3;
   }
   // Configures best-effort session affinity using an existing request attribute.
   // Requests with the same value are consistently load balanced to the same healthy backend,

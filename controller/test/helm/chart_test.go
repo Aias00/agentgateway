@@ -122,6 +122,31 @@ func TestImageTagVPrefix(t *testing.T) {
 	}
 }
 
+func TestInferenceDestinationMode(t *testing.T) {
+	t.Parallel()
+	chart := filepath.Join("..", "..", "install", "helm", "agentgateway")
+	for _, tc := range []struct {
+		name   string
+		values string
+		want   string
+	}{
+		{"default", "inferenceExtension.enabled=true", "validated"},
+		{"passthrough", "inferenceExtension.enabled=true,inferenceExtension.destinationMode=passthrough", "passthrough"},
+		{"invalid", "inferenceExtension.enabled=true,inferenceExtension.destinationMode=invalid", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output, err := helmCommand(t, "template", "test-release", chart, "--set", tc.values).CombinedOutput()
+			if tc.want == "" {
+				require.Error(t, err)
+				require.Contains(t, string(output), "inferenceExtension.destinationMode")
+				return
+			}
+			require.NoError(t, err, "%s", output)
+			require.Contains(t, string(output), "- name: AGW_INFERENCE_DESTINATION_MODE\n              value: \""+tc.want+"\"")
+		})
+	}
+}
+
 func TestUnsafeAdminBindAddress(t *testing.T) {
 	t.Parallel()
 	chartPath, err := filepath.Abs(filepath.Join("..", "..", "install", "helm", "agentgateway"))

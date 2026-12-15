@@ -12,6 +12,7 @@ import (
 
 type XdsMode string
 type BackendRefGrantMode string
+type InferenceDestinationMode string
 
 const (
 	XdsModePlaintext XdsMode = "plaintext"
@@ -21,7 +22,20 @@ const (
 	BackendRefGrantModeRouteAndPolicy BackendRefGrantMode = "route-and-policy"
 	BackendRefGrantModeRoute          BackendRefGrantMode = "route"
 	BackendRefGrantModeNone           BackendRefGrantMode = "none"
+
+	InferenceDestinationValidated   InferenceDestinationMode = "validated"
+	InferenceDestinationPassthrough InferenceDestinationMode = "passthrough"
 )
+
+func (m *InferenceDestinationMode) Decode(value string) error {
+	switch mode := InferenceDestinationMode(value); mode {
+	case InferenceDestinationValidated, InferenceDestinationPassthrough:
+		*m = mode
+		return nil
+	default:
+		return fmt.Errorf("invalid inference destination mode %q (supported: validated, passthrough)", value)
+	}
+}
 
 // Decode implements envconfig.Decoder.
 func (m *XdsMode) Decode(value string) error {
@@ -179,6 +193,9 @@ type Settings struct {
 
 	// EnableInferExt enables Gateway API Inference Extension support.
 	EnableInferExt bool `split_words:"true"`
+
+	// InferenceDestinationMode controls whether all InferencePool pickers are trusted to select destinations outside the pool.
+	InferenceDestinationMode InferenceDestinationMode `split_words:"true" default:"validated"`
 
 	// EnableXBackend enables the experimental Gateway API XBackend resource.
 	EnableXBackend bool `split_words:"true" default:"false"`
